@@ -1,7 +1,8 @@
-import { fetchAuthSettings } from "@/lib/cms/authSettings";
+import { fetchAuthPageSettings } from "@/lib/cms/pageSettings";
 import { resolveAuthSettings } from "@/lib/auth/resolveSettings";
 import { authCssVars } from "@/lib/auth/cssVars";
 import { AuthPage, AuthPanel, AuthSplit } from "@/components/auth";
+import { safeNextPath } from "@/lib/auth/next";
 import ForgotForm from "../_components/ForgotForm";
 
 /**
@@ -13,15 +14,15 @@ import ForgotForm from "../_components/ForgotForm";
 export default async function ForgotPage({
   searchParams,
 }: {
-  searchParams: Promise<{ token?: string }>;
+  searchParams: Promise<{ token?: string; next?: string }>;
 }) {
-  const { token } = await searchParams;
+  const { token, next } = await searchParams;
+  // Without an explicit resume target, a reset returns to the neutral forgot
+  // page — not to /account, which the proxy would immediately bounce to signin.
+  const nextPath = next === undefined ? "/forgot" : safeNextPath(next);
 
-  // TODO(cms-svc): createCmsSource(process.env.CMS_BASE_URL) + Redis cache.
-  const result = await fetchAuthSettings("auth", {
-    source: { fetchPage: async () => null },
-    cache: { get: () => null, set: () => {} },
-  });
+  // CMS-backed: cms-svc → stale cache → builtins. Never blank, never throws.
+  const result = await fetchAuthPageSettings("auth");
   const style = resolveAuthSettings({ settings: result.settings, global: null }).forgot;
   const vars = authCssVars(style);
 
@@ -32,6 +33,7 @@ export default async function ForgotPage({
       sub={style.content.sub}
       bulletsHtml={style.content.bullets}
       quoteHtml={style.content.quote}
+      microcopy={style.content.microcopy}
     />
   );
   const form = (
@@ -40,6 +42,7 @@ export default async function ForgotPage({
       submitLabel="Send reset link"
       errorStyle={style.errors.style}
       token={typeof token === "string" ? token : ""}
+      nextPath={nextPath}
       footer={
         <p className="m-0 text-[13px] text-[var(--text-muted)]">
           Remembered it?{" "}

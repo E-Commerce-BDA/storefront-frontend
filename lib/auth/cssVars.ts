@@ -35,7 +35,6 @@ function formChrome(elevation: ResolvedAuthStyle["form"]["elevation"]): { border
   }
 }
 
-/** Gradient union → one CSS background value (presentation, not logic). */
 export function panelBackgroundValue(gradient: ResolvedPanelGradient): string {
   const stops = gradient.stops.map((s) => `${s.color} ${s.at}%`).join(", ");
   switch (gradient.type) {
@@ -48,7 +47,6 @@ export function panelBackgroundValue(gradient: ResolvedPanelGradient): string {
   }
 }
 
-/** Panel background by mode: computed gradient, solid, image layer, or none. */
 export function panelBackground(style: ResolvedAuthStyle): string {
   const p = style.panel;
   switch (p.bgMode) {
@@ -65,8 +63,6 @@ export function panelBackground(style: ResolvedAuthStyle): string {
   }
 }
 
-/** Full paint map for one resolved page style. Keys are the contract that
- *  components/auth/* consumes (style-contract tests pin this list). */
 export function authCssVars(style: ResolvedAuthStyle): Record<string, string> {
   const chrome = formChrome(style.form.elevation);
   const t = style.typography;
@@ -80,6 +76,7 @@ export function authCssVars(style: ResolvedAuthStyle): Record<string, string> {
     "--auth-form-bg": FORM_SURFACES[style.form.surface],
     "--auth-form-radius": `${style.form.radius}px`,
     "--auth-form-width": `${style.form.width}px`,
+    "--auth-page-width": `${style.layout.pageWidth}px`,
     "--auth-form-border": chrome.border,
     "--auth-form-shadow": chrome.shadow,
     "--auth-input-bg": style.inputs.bg,
@@ -93,6 +90,8 @@ export function authCssVars(style: ResolvedAuthStyle): Record<string, string> {
     "--auth-input-focus-shadow": `0 0 0 ${style.inputs.focusRingWidth}px ${style.inputs.focusRing}`,
     "--auth-input-error-border": style.inputs.errorBorder,
     "--auth-panel-bg": panelBackground(style),
+    "--auth-panel-image-fit": style.panel.imageFit,
+    "--auth-panel-image-position": style.panel.imagePosition,
     "--auth-panel-overlay-opacity": String(style.panel.overlay / 100),
     "--auth-panel-logo-height": `${style.panel.logoHeight}px`,
     "--auth-font": FONT_STACKS[style.typography.family],

@@ -25,7 +25,7 @@ describe("AuthPage", () => {
     const root = screen.getByText("inner").parentElement as HTMLElement;
     expect(root.getAttribute("data-mode")).toBe("centered");
     expect(root.style.getPropertyValue("--auth-form-radius")).toBe("12px");
-    expect(root.style.getPropertyValue("--auth-panel-bg")).toContain("linear-gradient");
+    expect(root.style.getPropertyValue("--auth-panel-bg")).toContain("url(");
   });
 });
 
@@ -58,6 +58,22 @@ describe("AuthPanel", () => {
     expect(container.querySelector(".sf-auth__headline")?.innerHTML).toBe("<h3>Hi</h3>");
     expect(container.querySelector(".sf-auth__bullets")).toBeNull();
     expect(container.querySelector(".sf-auth__quote")?.innerHTML).toBe("<p>Q</p>");
+  });
+
+  it("renders microcopy and semantic regions when provided", () => {
+    const { container } = render(
+      <AuthPanel
+        headline="<h3>Welcome</h3>"
+        sub="<p>To shop</p>"
+        bulletsHtml="<li>Perks</li>"
+        quoteHtml="<p>Quote</p>"
+        microcopy="Terms apply"
+      />,
+    );
+    expect(container.querySelector(".sf-auth__panel-head")).not.toBeNull();
+    expect(container.querySelector(".sf-auth__panel-body")).not.toBeNull();
+    expect(container.querySelector(".sf-auth__panel-footer")).not.toBeNull();
+    expect(container.querySelector(".sf-auth__microcopy")?.textContent).toBe("Terms apply");
   });
 });
 

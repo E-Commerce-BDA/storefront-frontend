@@ -1,16 +1,3 @@
-/**
- * Auth settings vocabulary — Oceanic Blue v1.0
- * (Documentation/pages/auth-design.md §2–§3)
- *
- * This file NAMES things, nothing more: what can be customized (shapes),
- * what the world looks like uncustomized (DEFAULT_* = today's look = final
- * fallback), and the numeric limits. No logic, no merging, no clamping —
- * that belongs to resolveSettings.ts. No React, no fetch.
- *
- * Convention (mirrors lib/cms/buttonAnimation.ts): admin-facing fields are
- * all-optional (absent = inherit); resolved types are all-required;
- * hex literals live ONLY in DEFAULT_* (the one legal home for literals).
- */
 
 export type AuthMode = "centered" | "split";
 export type PanelSide = "left" | "right";
@@ -21,7 +8,6 @@ export type PanelBgMode = "solid" | "gradient" | "image" | "pattern" | "none";
 
 export interface GradientStop {
   color: string;
-  /** Position 0–100. Absent = distribute evenly (resolver fills). */
   at?: number;
 }
 
@@ -54,7 +40,6 @@ export interface ElementStyle {
 export type SocialProvider = "google" | "apple" | "facebook";
 export type ErrorStyle = "banner" | "inline";
 
-/** Numeric limits for every ranged knob (clamped in resolveSettings.ts). */
 export const AUTH_LIMITS = {
   formRadius: { min: 0, max: 24 },
   formWidth: { min: 360, max: 480 },
@@ -65,15 +50,16 @@ export const AUTH_LIMITS = {
   overlay: { min: 0, max: 80 },
   logoHeight: { min: 16, max: 64 },
   pageFadeMs: { min: 150, max: 300 },
+  pageWidth: { min: 800, max: 1440 },
 } as const;
 
-/* Admin-facing fields: all optional (absent = inherit). */
 
 export interface AuthLayoutField {
   mode?: AuthMode;
   panelSide?: PanelSide;
   ratio?: SplitRatio;
   mobile?: AuthMobile;
+  pageWidth?: number;
 }
 
 export interface AuthFormField {
@@ -152,7 +138,6 @@ export interface AuthSeoField {
   description?: string;
 }
 
-/** Full per-scope style set (shared shape; forgot owns its own copy). */
 export interface AuthPageOverrides {
   layout?: AuthLayoutField;
   form?: AuthFormField;
@@ -172,7 +157,6 @@ export interface AuthPageLayout {
   panelSide?: PanelSide;
 }
 
-/** Admin input: shared set (signin+signup) + per-page layout/side + forgot's own style. */
 export interface AuthSettings {
   shared?: AuthPageOverrides;
   pages?: {
@@ -182,7 +166,6 @@ export interface AuthSettings {
   };
 }
 
-/* Resolved types: all required (produced by resolveSettings.ts). */
 
 export interface ResolvedGradientStop {
   color: string;
@@ -195,7 +178,7 @@ export type ResolvedPanelGradient =
   | { type: "conic"; from: number; at: string; stops: ResolvedGradientStop[] };
 
 export interface ResolvedAuthStyle {
-  layout: { mode: AuthMode; panelSide: PanelSide; ratio: SplitRatio; mobile: AuthMobile };
+  layout: { mode: AuthMode; panelSide: PanelSide; ratio: SplitRatio; mobile: AuthMobile; pageWidth: number };
   form: { surface: FormSurface; radius: number; width: number; elevation: FormElevation };
   inputs: {
     bg: string;
@@ -266,8 +249,8 @@ const DEFAULT_ELEMENT = (size: number, weight: number, color: string, align: Tex
 });
 
 const DEFAULT_STYLE_BODY = {
-  layout: { mode: "split" as AuthMode, panelSide: "left" as PanelSide, ratio: "50-50" as SplitRatio, mobile: "stacked" as AuthMobile },
-  form: { surface: "white" as FormSurface, radius: 12, width: 400, elevation: "border" as FormElevation },
+  layout: { mode: "split" as AuthMode, panelSide: "left" as PanelSide, ratio: "50-50" as SplitRatio, mobile: "stacked" as AuthMobile, pageWidth: 1120 },
+  form: { surface: "white" as FormSurface, radius: 12, width: 400, elevation: "floating" as FormElevation },
   inputs: {
     bg: "#ffffff",
     border: "#dce8ee",
@@ -280,7 +263,7 @@ const DEFAULT_STYLE_BODY = {
     errorBorder: "#d92d20",
   },
   panel: {
-    bgMode: "gradient" as PanelBgMode,
+    bgMode: "image" as PanelBgMode,
     solid: "#0077b6",
     gradient: {
       type: "linear" as const,
@@ -291,10 +274,13 @@ const DEFAULT_STYLE_BODY = {
         { color: "#48cae4", at: 100 },
       ],
     },
-    imageUrl: "",
+    // Admin knob: any swap lands through resolveSettings (page > shared >
+    // global > builtin). Default reuses a seed ocean photo; veil below keeps
+    // overlaid copy legible.
+    imageUrl: "/media/seed/about-banner.png",
     imageFit: "cover" as ImageFit,
     imagePosition: "center",
-    overlay: 0,
+    overlay: 55,
     logoUrl: "",
     logoHeight: 28,
   },
@@ -308,10 +294,10 @@ const DEFAULT_STYLE_BODY = {
     labels: DEFAULT_ELEMENT(12, 600, "#0a2540", "left"),
   },
   content: {
-    headline: "",
-    sub: "",
-    bullets: "",
-    quote: "",
+    headline: "Welcome back to the shore.",
+    sub: "Sign in to pick up where you left off — your cart, wishlist, and orders, all in one place.",
+    bullets: "<ul><li>Track orders and returns</li><li>Save your wishlist</li><li>Checkout faster</li></ul>",
+    quote: "Members check out 2x faster.",
     microcopy: "",
     formTitle: "",
     footerLinks: [] as { label: string; href: string }[],

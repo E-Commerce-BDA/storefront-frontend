@@ -1,6 +1,7 @@
 import type { CSSProperties } from "react";
 import { useEffect, useRef } from "react";
-import { Badge, Icon, IconButton, Pill } from "@/components/ui";
+import { Badge, EmptyState, ErrorState, Icon, IconButton, LoadingState, Pill } from "@/components/ui";
+import type { ProductCardData } from "@/lib/commerce/productCard";
 import type { SearchResult } from "@/lib/search/source";
 import { tagTone } from "@/lib/search/tagTone";
 import type { SearchStatus } from "@/app/hooks/useSearch";
@@ -21,12 +22,12 @@ import { DEFAULT_NAV_SETTINGS, type ResolvedEditorialSettings } from "@/lib/shel
  */
 export interface SearchEditorialProps {
   query: string;
-  results: SearchResult[];
+  results: ProductCardData[];
   status?: SearchStatus;
   dept?: string;
   departments?: string[];
   /** Empty-query grid (throwaway demo rows today, CMS collections later). */
-  curated?: SearchResult[];
+  curated?: ProductCardData[];
   placeholder?: string;
   activeIndex?: number;
   /** Flat copy wins over theme (trio rule: flat > object > resolver). */
@@ -226,16 +227,20 @@ export default function SearchEditorial({
               ))}
             </div>
           </div>
-          {status === "loading" && typing ? (
-            <p className="sf-editorial__empty" role="status">
-              Searching…
-            </p>
+          {status === "error" && typing ? (
+            <ErrorState
+              className="sf-editorial__empty sf-editorial__error"
+              title="Search is unavailable right now. Please try again."
+              size="compact"
+            />
+          ) : status === "loading" && typing ? (
+            <LoadingState className="sf-editorial__empty" label="Searching…" size="compact" />
           ) : !typing && curatedShown.length === 0 ? (
-            <p className="sf-editorial__empty">The archive is empty.</p>
+            <EmptyState className="sf-editorial__empty" title="The archive is empty." />
           ) : typing && pool.length === 0 ? (
-            <p className="sf-editorial__empty" role="status">
-              No matches for “{query.trim()}”.
-            </p>
+            <div role="status">
+              <EmptyState className="sf-editorial__empty" title={`No matches for “${query.trim()}”.`} />
+            </div>
           ) : (
             <div className="sf-editorial__grid">
               {pool.map((r, i) => (
@@ -255,9 +260,7 @@ export default function SearchEditorial({
                       // disable comment for next/image either: plain img
                       // keeps CMS URLs working with zero config.
                       <img src={r.image} alt="" loading="lazy" />
-                    ) : (
-                      <span className="sf-editorial__initial">{r.name.charAt(0)}</span>
-                    )}
+                    ) : null}
                     {r.tag && (
                       <Badge tone={tagTone(r.tag)} className="sf-editorial__badge">
                         {r.tag}

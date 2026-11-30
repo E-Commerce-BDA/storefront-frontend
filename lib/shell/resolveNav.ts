@@ -28,11 +28,10 @@ import {
   type ResolvedNavSettings,
 } from "./navSettings";
 import { resolveOverlayMotion } from "@/lib/search/motion";
+import { normalizeNavGroups } from "./megaMenuModel";
 
 export interface ResolveNavInput {
-  /** CMS admin values. Null = CMS unreadable (builtins render). */
   settings?: NavSettings | null;
-  /** Global theme scope. Null = absent. */
   global?: NavPageOverrides | null;
 }
 
@@ -41,7 +40,6 @@ const clampInt = (v: unknown, min: number, max: number, fallback: number): numbe
   return Math.min(max, Math.max(min, n));
 };
 
-/** Per-group merge honoring shared → global → builtin (see header). */
 function mergeGroup<T extends object>(builtin: T, global: Partial<T> | undefined, shared: Partial<T> | undefined): T {
   return { ...builtin, ...global, ...shared };
 }
@@ -56,7 +54,6 @@ function bound(value: string | undefined): number | null {
   return Number.isFinite(t) ? t : null;
 }
 
-/** True while `now` sits inside the window; unbounded sides stay open. */
 function inWindow(schedule: LinkSchedule | undefined, now: number): boolean {
   const start = bound(schedule?.startsAt);
   const end = bound(schedule?.endsAt);
@@ -81,6 +78,9 @@ function resolveLinks(
       icon: l.icon ?? "",
       badge: l.badge ?? null,
       highlight: l.highlight ?? "none",
+      // 2.2.0 groups ride on the resolved link; normalization happens at this
+      // seam so an invalid CMS cell cannot become a dead nav target.
+      groups: normalizeNavGroups(l.groups),
       schedule: {
         startsAt: typeof l.schedule?.startsAt === "string" ? l.schedule.startsAt : "",
         endsAt: typeof l.schedule?.endsAt === "string" ? l.schedule.endsAt : "",
@@ -89,6 +89,24 @@ function resolveLinks(
       current: false,
     }));
   return { items: resolved.slice(0, cap), maxItems: cap };
+}
+
+/**
+ * Route-aware marking at the island seam. The resolver is route-agnostic
+ * (one request-fresh config shared by every route); only the mount knows the
+ * pathname. A parent href marks its descendants current ("/products" on a PDP),
+ * while "/" never marks every route.
+ */
+export function markCurrentNavLinks(
+  links: readonly ResolvedNavLink[],
+  pathname: string | null,
+): ResolvedNavLink[] {
+  const target = (pathname ?? "").split(/[?#]/)[0].replace(/\/+$/, "") || "/";
+  return links.map((link) => {
+    const path = link.href.split(/[?#]/)[0].replace(/\/+$/, "") || "/";
+    const isCurrent = path === target || (path !== "/" && target.startsWith(`${path}/`));
+    return { ...link, current: link.current || isCurrent };
+  });
 }
 
 export function resolveNavSettings(input: ResolveNavInput, now: number = Date.now()): ResolvedNavSettings {
@@ -246,7 +264,24 @@ export function resolveNavSettings(input: ResolveNavInput, now: number = Date.no
     },
   };
   const account = mergeGroup(D.account, global?.account, shared?.account);
-  const cart = mergeGroup(D.cart, global?.cart, shared?.cart);
+  // The raw CMS field's `drawerActions` has optional booleans; the resolved
+  // value below is computed explicitly and overwrites it, so the merge only
+  // needs the other (compatible) keys.
+  const cart = mergeGroup(
+    D.cart,
+    global?.cart as unknown as Partial<typeof D.cart> | undefined,
+    shared?.cart as unknown as Partial<typeof D.cart> | undefined,
+  );
+  const drawerActions = {
+    showViewCart:
+      shared?.cart?.drawerActions?.showViewCart ??
+      global?.cart?.drawerActions?.showViewCart ??
+      D.cart.drawerActions.showViewCart,
+    showCheckout:
+      shared?.cart?.drawerActions?.showCheckout ??
+      global?.cart?.drawerActions?.showCheckout ??
+      D.cart.drawerActions.showCheckout,
+  };
   const mobile = mergeGroup(D.mobile, global?.mobile, shared?.mobile);
 
   const links = resolveLinks(shared?.links?.items ?? global?.links?.items, shared?.links?.maxItems ?? global?.links?.maxItems, now);
@@ -267,7 +302,11 @@ export function resolveNavSettings(input: ResolveNavInput, now: number = Date.no
     links,
     search,
     account,
-    cart: { ...cart, badgeCap: clampInt(cart.badgeCap, L.badgeCap.min, L.badgeCap.max, D.cart.badgeCap) },
+    cart: {
+      ...cart,
+      badgeCap: clampInt(cart.badgeCap, L.badgeCap.min, L.badgeCap.max, D.cart.badgeCap),
+      drawerActions,
+    },
     announcement: {
       items: announceItems,
       showArrows: shared?.announcement?.showArrows ?? global?.announcement?.showArrows ?? D.announcement.showArrows,

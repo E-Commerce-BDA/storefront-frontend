@@ -1,41 +1,79 @@
 "use client";
 
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useReducer, type FormEvent, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
 import Input from "@/components/ui/Input";
 import { Icon } from "@/components/ui";
-import { AuthForm, PasswordMeter, type AuthFormError } from "@/components/auth";
+import { AuthForm, PasswordMeter } from "@/components/auth";
+import { submitAuth, submitAuthMessage } from "@/lib/auth/browser";
+import { displayFor } from "@/lib/auth/errors";
 import type { ErrorStyle } from "@/lib/auth/settings";
-
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+import {
+  authFormMachine,
+  forgotDraftMachine,
+  forgotResetValid,
+  initialAuthFormMachine,
+  initialForgotDraftMachine,
+  isEmail,
+  isStrongPassword,
+} from "@/lib/auth/machine";
 
 /**
- * Route island: forgot-password request + post-link reset demo.
- * `token` present (from ?token=) renders the reset step directly.
- * Success copy is demo-grade — TODO(auth-copy): move to settings content
- * slots when the thin-client slice lands the real flow.
+ * Route island: forgot-password request + post-link reset (au-007).
+ * `token` present (from ?token=) renders the reset step directly; the demo
+ * post-link state additionally asks for a real token because auth-svc does not
+ * deliver email yet and deliberately never returns the token. No token is
+ * invented here — a test/DB read must supply it.
  * Owned by app/(auth)/forgot only.
- * TODO(auth-client): replace stubs with lib/auth/client forgot()/reset().
  */
 export interface ForgotFormProps {
   title: string;
   submitLabel: string;
   errorStyle?: ErrorStyle;
   token?: string;
+  /** Safe resume path after a successful reset — same guard as sign-in. */
+  nextPath?: string;
   footer?: ReactNode;
 }
 
-export default function ForgotForm({ title, submitLabel, errorStyle = "banner", token = "", footer }: ForgotFormProps) {
-  const [email, setEmail] = useState("");
-  const [sent, setSent] = useState(false);
-  const [newPw, setNewPw] = useState("");
-  const [showPw, setShowPw] = useState(false);
-  const [done, setDone] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [touched, setTouched] = useState(false);
-  const [error, setError] = useState<AuthFormError | null>(null);
+export default function ForgotForm({
+  title,
+  submitLabel,
+  errorStyle = "banner",
+  token = "",
+  nextPath = "/forgot",
+  footer,
+}: ForgotFormProps) {
+  const router = useRouter();
+  // sf-086: the two steps (request + reset) share one draft machine; request
+  // status stays separate so a failed reset cannot relabel the request step.
+  const [draft, draftDispatch] = useReducer(
+    forgotDraftMachine,
+    undefined,
+    initialForgotDraftMachine,
+  );
+  const [request, requestDispatch] = useReducer(
+    authFormMachine,
+    undefined,
+    () => initialAuthFormMachine("forgot"),
+  );
+  const {
+    email,
+    token: tokenInput,
+    newPassword: newPw,
+    showPassword: showPw,
+    touched,
+    sent,
+    done,
+    message: genericMessage,
+  } = draft;
+  const { status, error } = request;
+  const loading = status === "loading";
 
-  const emailBad = touched && !EMAIL_RE.test(email);
+  const emailBad = touched && !isEmail(email);
   const resetMode = token !== "" || sent;
+  const activeToken = token !== "" ? token : tokenInput;
+  const pwBad = touched && newPw !== "" && !isStrongPassword(newPw);
 
   const inputVars = {
     bg: "var(--auth-input-bg)",
@@ -46,21 +84,38 @@ export default function ForgotForm({ title, submitLabel, errorStyle = "banner", 
 
   async function onRequest(e: FormEvent) {
     e.preventDefault();
-    setTouched(true);
-    if (!EMAIL_RE.test(email)) return;
-    setLoading(true);
-    await new Promise((r) => setTimeout(r, 900));
-    setLoading(false);
-    setSent(true); // identical response whether the email exists (no enumeration)
+    draftDispatch({ type: "touch" });
+    if (!isEmail(email)) return;
+    requestDispatch({ type: "submit" });
+    const result = await submitAuthMessage("/api/auth/password/forgot", { email });
+    if (result.code !== null) {
+      requestDispatch({ type: "error", error: displayFor(result.code) });
+      return;
+    }
+    // Identical generic copy for existing/unknown/disabled accounts — no
+    // enumeration, and no token in the response or in this island.
+    draftDispatch({ type: "request/sent", message: result.message });
+    requestDispatch({ type: "success" });
   }
 
   async function onReset(e: FormEvent) {
     e.preventDefault();
-    if (newPw.length < 8) return;
-    setLoading(true);
-    await new Promise((r) => setTimeout(r, 900));
-    setLoading(false);
-    setDone(true);
+    draftDispatch({ type: "touch" });
+    if (!forgotResetValid(draft, token)) return;
+    requestDispatch({ type: "submit" });
+    const code = await submitAuth("/api/auth/password/reset", {
+      token: activeToken,
+      newPassword: newPw,
+    });
+    if (code !== null) {
+      requestDispatch({ type: "error", error: displayFor(code) });
+      return;
+    }
+    draftDispatch({ type: "reset/done" });
+    requestDispatch({ type: "success" });
+    // A25: a single-use token must not stay in the address bar (history,
+    // screenshots, referrers). Replace, not push — there is nothing to go back to.
+    if (token !== "") router.replace(nextPath);
   }
 
   if (resetMode) {
@@ -74,31 +129,45 @@ export default function ForgotForm({ title, submitLabel, errorStyle = "banner", 
         onSubmit={onReset}
         footer={footer}
       >
-        {sent && token === "" && (
-          <p role="status" className="sf-auth__ok">
-            If an account exists for that email, a reset link is on its way. Demo below shows the post-link state.
-          </p>
-        )}
         {done ? (
           <p role="status" className="sf-auth__ok">
             Password updated — all other sessions signed out.
           </p>
         ) : (
           <>
+            {sent && token === "" ? (
+              <p role="status" className="sf-auth__ok">
+                {genericMessage ?? "If an account exists for that email, a reset link has been sent."}{" "}
+                Delivery is not wired yet: the link is not emailed. Paste a test token below to try
+                the reset step; the storefront never invents one.
+              </p>
+            ) : null}
+            {token === "" ? (
+              <Input
+                label="Reset token (from a test/DB read)"
+                value={tokenInput}
+                onChange={(value) =>
+                  draftDispatch({ type: "field/set", name: "token", value })
+                }
+                placeholder="Paste the token here"
+                required
+                {...inputVars}
+              />
+            ) : null}
             <Input
               label="New password"
               value={newPw}
-              onChange={setNewPw}
-              placeholder="Min. 8 chars"
+              onChange={(value) => draftDispatch({ type: "field/set", name: "newPassword", value })}
+              placeholder="Min. 8 chars, letter + number"
               required
               type={showPw ? "text" : "password"}
-              error={touched && newPw !== "" && newPw.length < 8 ? "Use at least 8 characters" : undefined}
+              error={pwBad ? "Use 8+ characters with a letter and a number" : undefined}
               {...inputVars}
               rightIconInteractive
               rightIcon={
                 <button
                   type="button"
-                  onClick={() => setShowPw((v) => !v)}
+                  onClick={() => draftDispatch({ type: "password/toggle" })}
                   aria-label={showPw ? "Hide password" : "Show password"}
                   aria-pressed={showPw}
                   className="inline-flex cursor-pointer border-0 bg-transparent p-1 text-[var(--text-muted)]"
@@ -127,10 +196,7 @@ export default function ForgotForm({ title, submitLabel, errorStyle = "banner", 
       <Input
         label="Email"
         value={email}
-        onChange={(v) => {
-          setEmail(v);
-          setError(null);
-        }}
+        onChange={(value) => draftDispatch({ type: "field/set", name: "email", value })}
         placeholder="ana@example.com"
         required
         type="email"

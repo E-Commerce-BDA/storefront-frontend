@@ -1,8 +1,3 @@
-/**
- * Auth style contract — every paint value in .sf-auth* resolves through an
- * --auth-* var (fallbacks mirror DEFAULT_AUTH_SETTINGS) or a status token.
- * A knob painted as a literal bypasses admin overrides and fails here.
- */
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -19,7 +14,7 @@ describe("auth style contract", () => {
     for (const prop of [
       /background:\s*var\(--auth-form-bg/,
       /border-radius:\s*var\(--auth-form-radius/,
-      /background:\s*var\(--auth-panel-bg/,
+      /background-image:\s*var\(--auth-panel-bg/,
       /font-size:\s*var\(--auth-headline-size/,
       /font-size:\s*var\(--auth-form-title-size/,
       /opacity:\s*var\(--auth-panel-overlay-opacity/,
@@ -27,6 +22,11 @@ describe("auth style contract", () => {
     ]) {
       expect(authCss, `auth paint must resolve ${prop} through a var`).toMatch(prop);
     }
+  });
+
+  it("keeps the form title on the display face (the admin owns size, not family)", () => {
+    const block = css.match(/\.sf-auth__form-title\s*\{([^}]*)\}/)?.[1] ?? "";
+    expect(block).toMatch(/font-family:\s*var\(--font-display\)/);
   });
 
   it("drives split geometry through data hooks, not classes", () => {

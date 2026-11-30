@@ -16,6 +16,9 @@
  */
 
 import type { AuthSettings } from "@/lib/auth/settings";
+import { incrementMetric } from "@/lib/metrics/counters";
+import { CMS_REVALIDATE_SECONDS } from "./client";
+import { cmsTag } from "./tags";
 
 export interface AuthSettingsEntry {
   settings: AuthSettings;
@@ -23,10 +26,8 @@ export interface AuthSettingsEntry {
 }
 
 export interface AuthSettingsResult {
-  /** Null only when source AND cache both fail (resolver renders builtins). */
   settings: AuthSettings | null;
   version: number | null;
-  /** True when served from cache after a source failure. */
   stale: boolean;
 }
 
@@ -44,7 +45,6 @@ export interface FetchAuthSettingsDeps {
   cache: AuthSettingsCache;
   /** Source timeout; slow CMS never blocks a render. Default 1500ms. */
   timeoutMs?: number;
-  /** Cache TTL on population. Default 300s. */
   cacheTtlSeconds?: number;
 }
 
@@ -71,23 +71,30 @@ export async function fetchAuthSettings(
   }
   const cached = deps.cache.get(pageKey);
   if (cached) {
+    incrementMetric("cms_stale_reads_total");
     return { settings: cached.settings, version: cached.version, stale: true };
   }
+  incrementMetric("cms_fallback_reads_total");
   return { settings: null, version: null, stale: false };
 }
 
-/** Default source against cms-svc (active once cms-svc lands). */
 export function createCmsSource(
   baseUrl: string,
   fetchFn: typeof fetch = fetch,
 ): AuthSettingsSource {
   return {
     async fetchPage(pageKey: string, signal: AbortSignal): Promise<AuthSettingsEntry | null> {
-      const res = await fetchFn(`${baseUrl}/api/v1/cms/pages/${pageKey}`, { signal });
+      const res = await fetchFn(`${baseUrl}/api/v1/cms/settings/page/${pageKey}`, {
+        signal,
+        // Tagged so `POST /api/revalidate` can drop this entry. Without the
+        // tag the fetch still works — it just can never be invalidated.
+        next: { tags: [cmsTag.pageSettings(pageKey)], revalidate: CMS_REVALIDATE_SECONDS },
+      });
       if (!res.ok) return null;
-      const body = (await res.json()) as { content?: AuthSettings; version?: number };
-      if (!body || typeof body.content !== "object" || typeof body.version !== "number") return null;
-      return { settings: body.content, version: body.version };
+      const body = (await res.json()) as { settings?: AuthSettings; content?: AuthSettings; version?: number };
+      const rawSettings = body?.settings ?? body?.content;
+      if (!body || typeof rawSettings !== "object" || rawSettings === null || typeof body.version !== "number") return null;
+      return { settings: rawSettings, version: body.version };
     },
   };
 }

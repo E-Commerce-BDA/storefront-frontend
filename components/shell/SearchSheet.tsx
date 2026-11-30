@@ -1,6 +1,7 @@
 import type { CSSProperties } from "react";
 import { useEffect, useRef } from "react";
-import { Icon, Pill } from "@/components/ui";
+import { EmptyState, ErrorState, Icon, LoadingState, Pill } from "@/components/ui";
+import type { ProductCardData } from "@/lib/commerce/productCard";
 import type { SearchResult } from "@/lib/search/source";
 import type { SearchStatus } from "@/app/hooks/useSearch";
 import type { ResolvedOverlayMotion } from "@/lib/search/motion";
@@ -12,7 +13,7 @@ import type { ResolvedOverlayMotion } from "@/lib/search/motion";
  */
 export interface SearchSheetProps {
   query: string;
-  results: SearchResult[];
+  results: ProductCardData[];
   status?: SearchStatus;
   dept?: string;
   departments?: string[];
@@ -101,6 +102,8 @@ export default function SearchSheet({
 
   // Motion vars ride inline (presentation via props — no new lib module);
   // disabled motion renders no vars (CSS fallbacks stay instant-safe).
+  // Backdrop and stacking read the shared scrim/z tokens rather than a local
+  // rgba/z-50 pair, so the sheet follows the same theme as the other overlays.
   const motionVars = motion.enabled
     ? {
         "--searchsheet-duration": `${motion.durationMs}ms`,
@@ -114,7 +117,7 @@ export default function SearchSheet({
       data-trap="true"
       data-motion={motion.enabled ? "on" : "off"}
       data-closing={closing}
-      className="fixed inset-0 z-50"
+      className="fixed inset-0 z-[var(--z-overlay)]"
       style={motionVars}
       role="dialog"
       aria-modal="true"
@@ -122,7 +125,7 @@ export default function SearchSheet({
     >
       <div
         className="absolute inset-0"
-        style={{ background: "rgba(10,37,64,0.5)", backdropFilter: "blur(6px)" }}
+        style={{ background: "var(--scrim)", backdropFilter: "blur(6px)" }}
         onClick={onClose}
         aria-hidden="true"
       />
@@ -178,16 +181,20 @@ export default function SearchSheet({
           </span>
           <span className="sf-searchsheet__hint">Use Arrow keys to cycle products</span>
         </div>
-        {status === "loading" ? (
-          <p className="sf-searchsheet__empty" role="status">
-            Searching…
-          </p>
+        {status === "error" ? (
+          <ErrorState
+            className="sf-searchsheet__empty sf-searchsheet__error"
+            title="Search is unavailable right now. Please try again."
+            size="compact"
+          />
+        ) : status === "loading" ? (
+          <LoadingState className="sf-searchsheet__empty" label="Searching…" size="compact" />
         ) : !showResults ? (
-          <p className="sf-searchsheet__empty">Type 2+ characters to search the catalog.</p>
+          <EmptyState className="sf-searchsheet__empty" title="Type 2+ characters to search the catalog." />
         ) : results.length === 0 ? (
-          <p className="sf-searchsheet__empty" role="status">
-            No matches for “{query.trim()}”.
-          </p>
+          <div role="status">
+            <EmptyState className="sf-searchsheet__empty" title={`No matches for “${query.trim()}”.`} />
+          </div>
         ) : (
           <div className="sf-searchsheet__cards">
             {results.map((r, i) => (
@@ -198,8 +205,8 @@ export default function SearchSheet({
                 onClick={() => onSelect?.(r)}
                 aria-label={`${r.name}, $${r.price}`}
               >
-                <span className="sf-searchsheet__thumb" aria-hidden="true">
-                  {r.name.charAt(0)}
+                <span className="sf-searchsheet__thumb" aria-hidden="true" data-empty={r.image === ""}>
+                  {r.image !== "" ? <img src={r.image} alt="" loading="lazy" /> : null}
                 </span>
                 <span className="sf-searchsheet__name">{r.name}</span>
                 <span className="sf-searchsheet__pricerow">
