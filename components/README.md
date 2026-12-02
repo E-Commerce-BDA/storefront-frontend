@@ -4,6 +4,53 @@ Shared component rules live in `AGENTS.md` §3 and the cross-repo design docs.
 This file indexes the dumb components owned here; each entry follows the
 five-section shape of `Documentation/components/button.md`.
 
+## Footer chrome parity — sf-107
+
+`components/shell/Footer.tsx` paints the prototype's footer on both faces: the
+social chip is a 34×34 hover surface, the payment chip is a 28px bordered/filled
+row with hover brightening, column headings use a muted on-dark tone, and the
+minimal (CMS-outage) face renders the wordmark, the four real routes, a
+copyright line and the six static payment marks so an outage reads as deliberate.
+Every fill, size and colour resolves through the existing `--footer-*` vars, so
+the admin theme editor still owns them.
+
+## Footer content resolver (`shell/../lib/shell/footer.ts`) — sf-106
+
+`hasFooterContent(footer)` decides whether a footer document carries anything a
+shopper can navigate (a column, social, legal link, or a contact with
+email/phone/address). `Footer` renders the documented minimal shell when it is
+false, so an **unconfigured** document — cms-svc answers `{ footer: {} }` —
+falls back exactly like a service outage. Decoration only (wordmark, tagline,
+copyright, payment icons) does not count.
+
+## ChromeLink (`shell/ChromeLink.tsx`) — sf-102
+
+One internal-link adapter for persistent chrome. Next `Link` for same-origin
+paths, plain `<a>` for external URLs. Used by `NavLinks`, `Breadcrumbs` and
+`Footer`, so a client route change keeps the navbar and footer mounted.
+
+## Skeleton (`ui/Skeleton.tsx`) — sf-104
+
+### 1. Purpose
+One loading shape for route-level skeletons. No spinner, no timers.
+
+### 2. Props
+`variant`, `width`, `height`, `radius`, `lines`, `label`, `className`, `style`.
+
+### 3. Resolver
+`resolveSkeleton(flat, options)` in `lib/ui/skeleton.ts`; flat > options >
+`DEFAULT_SKELETON`; height/radius/lines clamp to `SKELETON_LIMITS`.
+
+### 4. CSS / a11y
+`.sf-skeleton` paints through `--sf-skeleton-*` vars mirrored in `:root`;
+shimmer is transform-based and killed under `prefers-reduced-motion`. State
+reaches CSS through `data-skeleton`; the block is `aria-hidden`, the wrapper
+carries `role="status"` and `aria-busy`.
+
+### 5. Tests
+`test/lib/ui/skeleton.test.ts` (resolver) and
+`test/components/skeleton-style.test.ts` (style contract).
+
 ## CheckoutSteps (`shell/CheckoutSteps.tsx`) — sf-058
 
 ### 1. Look per state (normative)

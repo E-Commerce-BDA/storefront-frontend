@@ -8,6 +8,8 @@
  */
 
 import { catalogClient } from "@/lib/catalog/client";
+import { DEMO_BRANDS, DEMO_CATEGORIES, DEMO_FACETS, DEMO_PRODUCTS } from "@/lib/fallback/demoCatalog";
+import { isFallbackResult } from "@/lib/resilience/withFallback";
 import {
   buildCategoryBreadcrumb,
   buildCategoryTree,
@@ -45,7 +47,7 @@ export interface ListingPageData {
 }
 
 export type ListingLoadResult =
-  | { ok: true; data: ListingPageData }
+  | { ok: true; data: ListingPageData; fallback?: boolean }
   | {
       ok: false;
       kind: "not-found" | "unavailable";
@@ -63,6 +65,52 @@ export function searchParamsToRecord(
     out[key] = all.length > 1 ? all : all[0];
   }
   return out;
+}
+
+/**
+ * The offline listing: same shape the live path returns, drawn from the demo
+ * catalogue. A dead catalog must not blank the grid, so the rail and the grid
+ * both render from committed assets — and the filter the shopper picked still
+ * applies, because a listing that ignored `?category=` would be a different
+ * listing from the one they asked for.
+ */
+function demoListingData(parsed: ReturnType<typeof parseListingParams>): ListingPageData {
+  const category = parsed.categorySlug === undefined
+    ? undefined
+    : DEMO_CATEGORIES.find((entry) => entry.slug === parsed.categorySlug);
+  const brand = parsed.brandSlug === undefined
+    ? undefined
+    : DEMO_BRANDS.find((entry) => entry.slug === parsed.brandSlug);
+  const titles = [category?.name, brand?.name].filter((name) => name != null);
+  const rows = DEMO_PRODUCTS.filter((product) =>
+    (category === undefined || product.categorySlug === category.slug)
+    && (brand === undefined || product.brandSlug === brand.slug),
+  );
+  const path = [...DEMO_CATEGORIES]
+    .filter((entry) => entry.id === category?.id)
+    .map((entry) => ({ ...entry, parentId: null }));
+
+  return {
+    title: titles.length > 0 ? titles.join(" · ") : "All products",
+    ...(category ? { categoryId: category.id, categorySlug: category.slug } : {}),
+    ...(brand ? { brandId: brand.id, brandSlug: brand.slug } : {}),
+    ...(parsed.tags ? { tags: parsed.tags } : {}),
+    ...(parsed.discounted ? { discounted: parsed.discounted } : {}),
+    ...(parsed.query.sort ? { sort: parsed.query.sort } : {}),
+    ...(parsed.query.q ? { q: parsed.query.q } : {}),
+    items: fromCatalogList(rows),
+    nextCursor: null,
+    facets: {
+      categories: buildCategoryTree([...DEMO_CATEGORIES]),
+      brands: [...DEMO_BRANDS],
+      tags: [...DEMO_FACETS.tags],
+      minPrice: DEMO_FACETS.minPrice ?? null,
+      maxPrice: DEMO_FACETS.maxPrice ?? null,
+    },
+    breadcrumb: category === undefined
+      ? [{ label: "Home", href: "/" }, { label: "Products" }]
+      : buildCategoryBreadcrumb(categoryPath(buildCategoryTree(path), category.id)),
+  };
 }
 
 export async function loadListingPage(
@@ -86,6 +134,17 @@ export async function loadListingPage(
 
   if (parsed.categorySlug !== undefined) {
     const category = await catalog.getCategory(parsed.categorySlug);
+    // Order matters: a substituted read is `ok: true`, so testing `!ok` first
+    // makes every fallback branch below unreachable (and dereferences a null
+    // demo row). The flag is the branch, not the failure.
+    if (isFallbackResult(category)) {
+      if (category.data === null) {
+        // The offline showcase carries Apparel and Shoes; a slug it does not
+        // carry is a 404, exactly as on the PDP — never a substitute.
+        return { ok: false, kind: "not-found", scope: "category", slug: parsed.categorySlug, retry };
+      }
+      return { ok: true, fallback: true, data: demoListingData(parsed) };
+    }
     if (!category.ok) {
       return category.kind === "not-found"
         ? { ok: false, kind: "not-found", scope: "category", slug: parsed.categorySlug, retry }
@@ -97,6 +156,12 @@ export async function loadListingPage(
 
   if (parsed.brandSlug !== undefined) {
     const brand = await catalog.getBrand(parsed.brandSlug);
+    if (isFallbackResult(brand)) {
+      if (brand.data === null) {
+        return { ok: false, kind: "not-found", scope: "brand", slug: parsed.brandSlug, retry };
+      }
+      return { ok: true, fallback: true, data: demoListingData(parsed) };
+    }
     if (!brand.ok) {
       return brand.kind === "not-found"
         ? { ok: false, kind: "not-found", scope: "brand", slug: parsed.brandSlug, retry }
@@ -113,9 +178,12 @@ export async function loadListingPage(
     ...(parsed.tags && parsed.tags.length > 0 ? { tags: parsed.tags } : {}),
     ...(parsed.discounted ? { discounted: parsed.discounted } : {}),
   });
-  if (!page.ok) {
-    return { ok: false, kind: "unavailable", scope: "products", retry };
+  // Flag first, failure second: a substituted read is `ok: true`, so the
+  // `!ok` guard can never be the path that reaches the demo rows.
+  if (isFallbackResult(page)) {
+    return { ok: true, fallback: true, data: demoListingData(parsed) };
   }
+  if (!page.ok) return { ok: false, kind: "unavailable", scope: "products", retry };
 
   // Facets are a rail, not the page: a dead catalog read here degrades the
   // facet lists to empty but must not blank products already loaded.

@@ -21,10 +21,10 @@ import type { Footer as FooterDocument } from "@ecom/contracts";
  *  the bundler, and a component test that mocks around both proves less than the
  *  two lines of DOM order it would take to check them directly. */
 const here = dirname(fileURLToPath(import.meta.url));
-// A15: shop chrome moved from the root layout to the (shop) group so auth
-// routes stay chromeless; the wiring guards below read the group layout.
+// Global chrome now lives in the root layout so it stays mounted across
+// (shop) <-> (auth) navigation; the wiring guards read that file.
 const layoutSource = readFileSync(
-  join(here, "..", "..", "app", "(shop)", "layout.tsx"),
+  join(here, "..", "..", "app", "layout.tsx"),
   "utf8",
 );
 
@@ -148,21 +148,27 @@ describe("Footer — the CMS face", () => {
   });
 
   it("falls back to the label for an unknown payment key", () => {
-    const { container } = render(<Footer footer={{ paymentIcons: ["amex"] }} />);
+    // Payment icons alone are decoration, so the CMS face needs one legal link
+    // to be on screen at all — the icon fallback is what is under test.
+    const { container } = render(
+      <Footer footer={{ legal: [{ label: "Privacy", href: "/privacy" }], paymentIcons: ["amex"] }} />,
+    );
     const chip = container.querySelector('.sf-footer__pay[data-icon="amex"]');
     expect(chip?.querySelector("img")).toBeNull();
     expect(chip?.textContent).toBe("amex");
   });
 
-  it("renders an empty document as a shell, not a crash", () => {
+  it("renders an unconfigured document as the minimal shell, not an empty CMS face", () => {
+    // Regression: cms-svc answers an unconfigured footer with {} rather than
+    // null, which used to paint a wordmark-only footer with zero links.
     const { container } = render(<Footer footer={{}} />);
 
-    expect(container.querySelector('[data-face="cms"]')).not.toBeNull();
+    expect(container.querySelector('[data-face="cms"]')).toBeNull();
+    expect(container.querySelector('[data-face="minimal"]')).not.toBeNull();
     expect(container.querySelector(".sf-footer__columns")).toBeNull();
     expect(container.querySelector(".sf-footer__social")).toBeNull();
     expect(container.querySelector(".sf-footer__legal-nav")).toBeNull();
-    // The wordmark is the only thing always worth showing, and it has a real name.
-    expect(container.querySelector(".sf-footer__wordmark")?.textContent).toBe("Next.7");
+    expect(container.querySelectorAll(".sf-footer__fallback a")).toHaveLength(FALLBACK_FOOTER_LINKS.length);
   });
 
   it("omits an absent logo rather than a broken image", () => {
@@ -170,7 +176,11 @@ describe("Footer — the CMS face", () => {
     expect(withLogo.container.querySelector("img.sf-footer__logo")).not.toBeNull();
     withLogo.unmount();
 
-    const without = render(<Footer footer={{ wordmark: "plain" }} />);
+    // The CMS face with one link column and no art: no <img> of any kind.
+    const without = render(
+      <Footer footer={{ columns: [{ title: "Shop", links: [{ label: "All", href: "/products" }] }] }} />,
+    );
+    expect(without.container.querySelector("img.sf-footer__logo")).toBeNull();
     expect(without.container.querySelector("img")).toBeNull();
   });
 });
@@ -185,10 +195,14 @@ describe("Footer — the minimal (CMS-down) face", () => {
     ).map((a) => a.getAttribute("href"));
     expect(links).toEqual(["/products", "/about", "/privacy", "/terms"]);
     expect(links).toEqual(FALLBACK_FOOTER_LINKS.map((link) => link.href));
-    // Nothing invented: no columns, no contact, no copyright the code made up.
+    // No invented navigation: no CMS columns, no contact block, no social row.
     expect(container.querySelector(".sf-footer__columns")).toBeNull();
     expect(container.querySelector(".sf-footer__contact")).toBeNull();
-    expect(container.querySelector(".sf-footer__copyright")).toBeNull();
+    expect(container.querySelector(".sf-footer__social")).toBeNull();
+    // Payment marks and copyright are the deliberate outage-shell additions:
+    // static platform artwork plus a site-owned line, not merchant content.
+    expect(container.querySelectorAll(".sf-footer__minimal-payments .sf-footer__pay").length).toBeGreaterThan(0);
+    expect(container.querySelector(".sf-footer__copyright")).not.toBeNull();
   });
 
   it("is exported as data so the route list can be checked against the app", () => {
